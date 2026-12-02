@@ -39,7 +39,7 @@
     <div class="flex items-center justify-between mb-3">
       <div>
         <h1 class="text-xl font-extrabold tracking-tight text-white">Rifa 00 al 99</h1>
-        <p id="syncStatus" class="text-xs text-emerald-400 font-medium">● Guardado en el dispositivo</p>
+        <p id="syncStatus" class="text-xs text-amber-400 font-medium">● Conectando con la nube...</p>
       </div>
       <div class="flex gap-2 text-xs font-bold">
         <span class="px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
@@ -122,8 +122,24 @@
     <div id="gridContainer" class="grid-100"></div>
   </div>
 
-  <script>
-    const STORAGE_KEY = "rifa_00_99_persistente_v1";
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue, set, remove, get } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCOlxsYC_wZq2uw-mzaiUMuwJwlMEEAYAc",
+      authDomain: "rifa-e6c17.firebaseapp.com",
+      databaseURL: "https://rifa-e6c17-default-rtdb.firebaseio.com",
+      projectId: "rifa-e6c17",
+      storageBucket: "rifa-e6c17.firebasestorage.app",
+      messagingSenderId: "229805624624",
+      appId: "1:229805624624:web:f89c983062d39af2058cf5",
+      measurementId: "G-Q7REX9YKKD"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
     const FREE_INITIAL = new Set([
       "04", "14", "16", "18", "21", "24", "32", "44",
       "48", "62", "68", "70", "72", "76", "78"
@@ -140,27 +156,7 @@
       return data;
     }
 
-    function loadData() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) {
-          const initial = buildDefaultData();
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-          return initial;
-        }
-        return JSON.parse(raw);
-      } catch (e) {
-        return buildDefaultData();
-      }
-    }
-
-    let tickets = loadData();
-
-    function saveData() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
-      const status = document.getElementById("syncStatus");
-      status.textContent = "● Guardado (" + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ")";
-    }
+    let tickets = buildDefaultData();
 
     const gridContainer = document.getElementById("gridContainer");
     const numInput = document.getElementById("numInput");
@@ -168,6 +164,7 @@
     const freeBtn = document.getElementById("freeBtn");
     const feedbackMsg = document.getElementById("feedbackMsg");
     const searchInput = document.getElementById("searchInput");
+    const syncStatus = document.getElementById("syncStatus");
 
     function showFeedback(text, isError = false) {
       feedbackMsg.textContent = text;
@@ -235,7 +232,35 @@
       document.getElementById("freeCount").textContent = 100 - sold;
     }
 
-    document.getElementById("raffleForm").addEventListener("submit", (e) => {
+    const initializedRef = ref(db, "rifa_estado/inicializado");
+    const ticketsRef = ref(db, "rifa_estado/numeros");
+
+    async function initCloudSync() {
+      try {
+        const snap = await get(initializedRef);
+        if (!snap.exists()) {
+          const initial = buildDefaultData();
+          await set(ticketsRef, initial);
+          await set(initializedRef, true);
+        }
+
+        onValue(ticketsRef, (snapshot) => {
+          tickets = snapshot.val() || {};
+          renderGrid();
+          syncStatus.textContent = "● Sincronizado en vivo para todos";
+          syncStatus.className = "text-xs text-emerald-400 font-medium";
+        }, (error) => {
+          syncStatus.textContent = "● Error de permisos en Firebase";
+          syncStatus.className = "text-xs text-rose-400 font-medium";
+          showFeedback("Revisa que las reglas de Realtime Database estén en modo prueba.", true);
+        });
+      } catch (err) {
+        syncStatus.textContent = "● Sin conexión a la nube";
+        syncStatus.className = "text-xs text-rose-400 font-medium";
+      }
+    }
+
+    document.getElementById("raffleForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       let rawNum = numInput.value.replace(/\D/g, "");
       if (!rawNum) {
@@ -245,26 +270,30 @@
       const num = rawNum.padStart(2, "0").slice(-2);
       const personName = nameInput.value.trim() || "Sin nombre";
 
-      tickets[num] = { name: personName, updatedAt: Date.now() };
-      saveData();
-      renderGrid();
-
-      numInput.value = "";
-      nameInput.value = "";
-      freeBtn.classList.add("hidden");
-      showFeedback(`¡Número ${num} guardado para ${personName}!`);
-    });
-
-    freeBtn.addEventListener("click", () => {
-      const num = numInput.value.replace(/\D/g, "").padStart(2, "0").slice(-2);
-      if (tickets[num]) {
-        delete tickets[num];
-        saveData();
-        renderGrid();
+      try {
+        await set(ref(db, `rifa_estado/numeros/${num}`), {
+          name: personName,
+          updatedAt: Date.now()
+        });
         numInput.value = "";
         nameInput.value = "";
         freeBtn.classList.add("hidden");
-        showFeedback(`Número ${num} liberado.`);
+        showFeedback(`¡Número ${num} guardado en la nube para ${personName}!`);
+      } catch (err) {
+        showFeedback("No se pudo guardar en la nube. Revisa tu conexión.", true);
+      }
+    });
+
+    freeBtn.addEventListener("click", async () => {
+      const num = numInput.value.replace(/\D/g, "").padStart(2, "0").slice(-2);
+      try {
+        await remove(ref(db, `rifa_estado/numeros/${num}`));
+        numInput.value = "";
+        nameInput.value = "";
+        freeBtn.classList.add("hidden");
+        showFeedback(`Número ${num} liberado para todos.`);
+      } catch (err) {
+        showFeedback("No se pudo liberar el número.", true);
       }
     });
 
@@ -304,6 +333,7 @@
     });
 
     renderGrid();
+    initCloudSync();
   </script>
 </body>
 </html>
