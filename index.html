@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rifa 00 al 99</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+    }
+    .grid-100 {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0.45rem;
+    }
+    .cell-x::before, .cell-x::after {
+      content: "";
+      position: absolute;
+      width: 78%;
+      height: 3.5px;
+      background-color: #ef4444;
+      border-radius: 999px;
+      top: 50%;
+      left: 11%;
+      pointer-events: none;
+      box-shadow: 0 0 6px rgba(239, 68, 68, 0.7);
+    }
+    .cell-x::before { transform: translateY(-50%) rotate(45deg); }
+    .cell-x::after { transform: translateY(-50%) rotate(-45deg); }
+  </style>
+</head>
+<body class="min-h-screen pb-10">
+  <div class="max-w-md mx-auto px-3 pt-4">
+    <!-- Encabezado -->
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h1 class="text-xl font-extrabold tracking-tight text-white">Rifa 00 al 99</h1>
+        <p id="syncStatus" class="text-xs text-emerald-400 font-medium">● Guardado en el dispositivo</p>
+      </div>
+      <div class="flex gap-2 text-xs font-bold">
+        <span class="px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+          Tachados: <span id="soldCount">85</span>
+        </span>
+        <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+          Libres: <span id="freeCount">15</span>
+        </span>
+      </div>
+    </div>
+
+    <!-- Formulario rápido -->
+    <form id="raffleForm" class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3.5 mb-3 shadow-lg">
+      <div class="grid grid-cols-3 gap-2 mb-2.5">
+        <div>
+          <label class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1">Número</label>
+          <input
+            id="numInput"
+            type="text"
+            inputmode="numeric"
+            maxlength="2"
+            placeholder="04"
+            required
+            class="w-full text-center text-lg font-extrabold bg-slate-900 border border-slate-600 rounded-xl py-2 text-white focus:outline-none focus:border-emerald-400"
+          />
+        </div>
+        <div class="col-span-2">
+          <label class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1">Nombre de la persona</label>
+          <input
+            id="nameInput"
+            type="text"
+            placeholder="Ej: Juan Pérez"
+            class="w-full text-base bg-slate-900 border border-slate-600 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-400"
+          />
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button
+          type="submit"
+          class="flex-1 bg-emerald-500 hover:bg-emerald-600 active:scale-[0.99] text-slate-950 font-extrabold py-2.5 rounded-xl transition"
+        >
+          Tachar y Guardar
+        </button>
+        <button
+          type="button"
+          id="freeBtn"
+          class="hidden px-3.5 bg-slate-700 hover:bg-slate-600 text-rose-300 font-bold rounded-xl text-sm transition"
+        >
+          Liberar
+        </button>
+      </div>
+      <p id="feedbackMsg" class="text-xs text-center mt-2 text-slate-300 min-h-[1rem]"></p>
+    </form>
+
+    <!-- Herramientas -->
+    <div class="flex gap-2 mb-3">
+      <input
+        id="searchInput"
+        type="text"
+        placeholder="Buscar número o nombre..."
+        class="flex-1 text-sm bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-slate-500"
+      />
+      <button
+        id="copyWhatsappBtn"
+        type="button"
+        class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl whitespace-nowrap"
+      >
+        Copiar libres
+      </button>
+      <button
+        id="exportCsvBtn"
+        type="button"
+        class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold rounded-xl whitespace-nowrap"
+      >
+        Excel
+      </button>
+    </div>
+
+    <!-- Cuadrícula 00 al 99 -->
+    <div id="gridContainer" class="grid-100"></div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "rifa_00_99_persistente_v1";
+    const FREE_INITIAL = new Set([
+      "04", "14", "16", "18", "21", "24", "32", "44",
+      "48", "62", "68", "70", "72", "76", "78"
+    ]);
+
+    function buildDefaultData() {
+      const data = {};
+      for (let i = 0; i < 100; i++) {
+        const num = String(i).padStart(2, "0");
+        if (!FREE_INITIAL.has(num)) {
+          data[num] = { name: "Sin nombre", updatedAt: Date.now() };
+        }
+      }
+      return data;
+    }
+
+    function loadData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          const initial = buildDefaultData();
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+          return initial;
+        }
+        return JSON.parse(raw);
+      } catch (e) {
+        return buildDefaultData();
+      }
+    }
+
+    let tickets = loadData();
+
+    function saveData() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tickets));
+      const status = document.getElementById("syncStatus");
+      status.textContent = "● Guardado (" + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ")";
+    }
+
+    const gridContainer = document.getElementById("gridContainer");
+    const numInput = document.getElementById("numInput");
+    const nameInput = document.getElementById("nameInput");
+    const freeBtn = document.getElementById("freeBtn");
+    const feedbackMsg = document.getElementById("feedbackMsg");
+    const searchInput = document.getElementById("searchInput");
+
+    function showFeedback(text, isError = false) {
+      feedbackMsg.textContent = text;
+      feedbackMsg.className = "text-xs text-center mt-2 min-h-[1rem] " + (isError ? "text-rose-400 font-semibold" : "text-emerald-300 font-semibold");
+      clearTimeout(window._fbTimer);
+      window._fbTimer = setTimeout(() => { feedbackMsg.textContent = ""; }, 3000);
+    }
+
+    function renderGrid() {
+      const query = searchInput.value.trim().toLowerCase();
+      gridContainer.innerHTML = "";
+      let sold = 0;
+
+      for (let i = 0; i < 100; i++) {
+        const num = String(i).padStart(2, "0");
+        const entry = tickets[num];
+        if (entry) sold++;
+
+        if (query) {
+          const matchNum = num.includes(query);
+          const matchName = entry && entry.name.toLowerCase().includes(query);
+          if (!matchNum && !matchName) continue;
+        }
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = entry
+          ? "relative cell-x flex flex-col items-center justify-center rounded-xl py-2 px-1 bg-slate-800/95 border border-red-500/40 shadow-sm active:scale-95 transition min-h-[58px]"
+          : "relative flex flex-col items-center justify-center rounded-xl py-2 px-1 bg-emerald-950/50 border border-emerald-500/50 shadow-sm active:scale-95 transition min-h-[58px]";
+
+        const numSpan = document.createElement("span");
+        numSpan.className = entry
+          ? "text-base font-extrabold text-slate-300 leading-none"
+          : "text-base font-extrabold text-emerald-300 leading-none";
+        numSpan.textContent = num;
+
+        const labelSpan = document.createElement("span");
+        labelSpan.className = entry
+          ? "text-[10px] text-rose-300/90 truncate max-w-full mt-1 font-medium"
+          : "text-[10px] text-emerald-400 mt-1 font-semibold";
+        labelSpan.textContent = entry ? entry.name : "Libre";
+
+        btn.appendChild(numSpan);
+        btn.appendChild(labelSpan);
+
+        btn.addEventListener("click", () => {
+          numInput.value = num;
+          if (entry) {
+            nameInput.value = entry.name === "Sin nombre" ? "" : entry.name;
+            freeBtn.classList.remove("hidden");
+            showFeedback(`Número ${num} seleccionado (ocupado).`);
+          } else {
+            nameInput.value = "";
+            freeBtn.classList.add("hidden");
+            showFeedback(`Número ${num} disponible.`);
+          }
+          nameInput.focus();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+
+        gridContainer.appendChild(btn);
+      }
+
+      document.getElementById("soldCount").textContent = sold;
+      document.getElementById("freeCount").textContent = 100 - sold;
+    }
+
+    document.getElementById("raffleForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      let rawNum = numInput.value.replace(/\D/g, "");
+      if (!rawNum) {
+        showFeedback("Escribe un número del 00 al 99.", true);
+        return;
+      }
+      const num = rawNum.padStart(2, "0").slice(-2);
+      const personName = nameInput.value.trim() || "Sin nombre";
+
+      tickets[num] = { name: personName, updatedAt: Date.now() };
+      saveData();
+      renderGrid();
+
+      numInput.value = "";
+      nameInput.value = "";
+      freeBtn.classList.add("hidden");
+      showFeedback(`¡Número ${num} guardado para ${personName}!`);
+    });
+
+    freeBtn.addEventListener("click", () => {
+      const num = numInput.value.replace(/\D/g, "").padStart(2, "0").slice(-2);
+      if (tickets[num]) {
+        delete tickets[num];
+        saveData();
+        renderGrid();
+        numInput.value = "";
+        nameInput.value = "";
+        freeBtn.classList.add("hidden");
+        showFeedback(`Número ${num} liberado.`);
+      }
+    });
+
+    searchInput.addEventListener("input", renderGrid);
+
+    document.getElementById("copyWhatsappBtn").addEventListener("click", async () => {
+      const libres = [];
+      for (let i = 0; i < 100; i++) {
+        const num = String(i).padStart(2, "0");
+        if (!tickets[num]) libres.push(num);
+      }
+      const msg = libres.length
+        ? `🎟️ *Números disponibles (${libres.length}):*\n${libres.join(", ")}`
+        : "🎟️ ¡Todos los números están vendidos!";
+      try {
+        await navigator.clipboard.writeText(msg);
+        showFeedback("Lista de libres copiada para WhatsApp.");
+      } catch {
+        showFeedback("No se pudo copiar automáticamente.", true);
+      }
+    });
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      let csv = "Numero,Estado,Nombre\n";
+      for (let i = 0; i < 100; i++) {
+        const num = String(i).padStart(2, "0");
+        const entry = tickets[num];
+        csv += `"${num}","${entry ? "Tachado" : "Libre"}","${entry ? entry.name.replace(/"/g, '""') : ""}"\n`;
+      }
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "rifa_00_99.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    renderGrid();
+  </script>
+</body>
+</html>
